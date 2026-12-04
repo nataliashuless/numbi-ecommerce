@@ -431,195 +431,25 @@ export default function InventarioPage() {
 
   function downloadForecastExcel() {
     if (!forecastData) return
-    const PRIORIDAD_LABEL: Record<string, string> = {
-      critica: 'Crítica (≤7 días)',
-      alta: 'Alta (≤14 días)',
-      media: 'Media (≤30 días)',
-      baja: 'Baja',
-    }
-    const suggestFor = (f: ForecastItem): number => f.totalPedido
-
-    // Export the production estimate for review: omit SKUs
-    // that do not need units and sort references alphabetically.
-    const orderedForecast = forecastData.forecast
-      .filter(f => suggestFor(f) > 0)
+    const rows = forecastData.forecast
+      .filter(item => item.totalPedido > 0)
       .sort((a, b) => {
-        const byReference = a.producto.localeCompare(b.producto, 'es', { sensitivity: 'base' })
-        if (byReference !== 0) return byReference
-        return (a.size || '').localeCompare(b.size || '', 'es', { numeric: true })
+        const reference = a.producto.localeCompare(b.producto, "es", { sensitivity: "base" })
+        return reference || (a.size || "").localeCompare(b.size || "", "es", { numeric: true })
       })
-
-    // Sheet 1: Detalle por variante (SKU)
-    const detalle = orderedForecast.map(f => ({
-      'SKU': f.sku,
-      'Producto': f.producto,
-      'Variante': f.variante,
-      'Talla': f.size || '',
-      'Stock bodega': f.stockBodega,
-      'Stock consignado': f.stockConsignado,
-      'Stock total': f.stockTotal,
-      'En camino': f.enCamino,
-      'Faltante antes de llegada': f.faltanteAntesLlegada ?? 0,
-      'Primera fecha de faltante': f.primeraFechaFaltante || '',
-      'Enviar a tiendas': f.enviarTiendas ?? '',
-      'Ventas Shopify': f.ventasShopify,
-      'Ventas WhatsApp': f.ventasWhatsApp,
-      'Ventas Tiendas': f.ventasTiendas,
-      'Ventas totales': f.ventasTotal,
-      'Ventas período estacional año anterior': f.ventasPeriodoEstacional,
-      'Velocidad diaria reciente': f.velocidadDiariaReciente,
-      'Velocidad diaria estacional': f.velocidadDiariaEstacional,
-      'Demanda usada': f.demandaFuente === 'estacional' ? 'Incluye canal con método anual seleccionado; ver Métodos comparados' : 'Ventas recientes; ver Métodos comparados',
-      'Velocidad diaria': Number(f.velocidadDiaria.toFixed(2)),
-      'Velocidad semanal': Number(f.velocidadSemanal.toFixed(2)),
-      'Días hasta agotamiento': f.diasHastaAgotamiento ?? '∞',
-      'Ventas reales 30 días (sin ferias)': f.rotacion?.ventas30 ?? '',
-      'Ventas reales 90 días (sin ferias)': f.rotacion?.ventas90 ?? '',
-      'Pares por semana observados': f.rotacion ? Number(f.rotacion.paresSemana.toFixed(2)) : '',
-      'Reserva objetivo (no sumar al pedido)': f.reservaObjetivo ?? '',
-      'Producción sin reserva': f.produccionSinReserva ?? '',
-      'Producción adicional por reserva': f.produccionPorReserva ?? '',
-      'Pedido mensual': f.sugerenciaProduccion,
-      'Total a pedir': suggestFor(f),
-      'Prioridad': PRIORIDAD_LABEL[f.prioridad] || f.prioridad,
-    }))
-
-    // Sheet 2: Resumen por referencia
-    const resumen = (forecastData.referencias || [])
-      .map(r => ({
-        reference: r,
-        suggestion: r.variants.reduce((s, v) => s + suggestFor(v), 0),
+      .map(item => ({
+        Modelo: item.producto,
+        Talla: item.size || "",
+        "Cantidad a producir": item.totalPedido,
       }))
-      .filter(({ suggestion }) => suggestion > 0)
-      .sort((a, b) => a.reference.reference.localeCompare(b.reference.reference, 'es', { sensitivity: 'base' }))
-      .map(({ reference: r, suggestion }) => ({
-      'Referencia': r.reference,
-      'Variantes': r.variantCount,
-      'Stock bodega': r.stockBodega,
-      'Stock consignado': r.stockConsignado,
-      'Stock total': r.stockTotal,
-      'En camino': r.enCamino,
-      'Enviar a tiendas': r.enviarTiendas ?? '',
-      'Ventas totales': r.ventasTotal,
-      'Ventas tiendas': r.ventasTiendas,
-      'Ventas período estacional año anterior': r.ventasPeriodoEstacional,
-      'Promedio mensual tiendas': Number((r.ventasTiendas * 30 / (parseInt(diasAnalisis) || 1)).toFixed(1)),
-      'Velocidad diaria': Number(r.velocidadDiaria.toFixed(2)),
-      'Riesgo antes de llegada (no pedir)': r.faltanteAntesLlegada || 0,
-      'Pedido mensual': r.sugerenciaProduccion,
-      'Total a pedir': suggestion,
-      'Prioridad': PRIORIDAD_LABEL[r.prioridad] || r.prioridad,
-      }))
-
-    // Sheet 3: Parámetros usados
-    const parametros = [
-      { Parámetro: 'En camino reservado para Travesuras (no disponible)', Valor: forecastData.enCamino?.reservadoVentaFirme || 0 },
-      { Parámetro: 'Error mensual (proporción)', Valor: forecastData.validacion?.errorModelo },
-      { Parámetro: 'Error cantidad acumulada en cuatro meses (proporción)', Valor: forecastData.validacion?.errorCantidadPeriodo },
-      { Parámetro: 'Pares en referencias sin validación histórica', Valor: forecastData.validacion?.produccionSinValidacion },
-      { Parámetro: 'Pares en referencias con validación parcial', Valor: forecastData.validacion?.produccionValidacionParcial },
-      { Parámetro: 'Asistencia a Feria EVA', Valor: forecastData.feriaEva?.incluida ? 'Sí' : 'No' },
-      { Parámetro: 'Demanda EVA incluida (pares)', Valor: String(forecastData.feriaEva?.demandaIncluida || 0) },
-      { Parámetro: 'Supuesto EVA', Valor: forecastData.feriaEva?.supuesto || '' },
-      { Parámetro: 'Período de análisis (días)', Valor: diasAnalisis },
-      { Parámetro: 'Cobertura del pedido mensual hasta', Valor: forecastData.parametros.fechaFinProyeccion },
-      { Parámetro: 'Próximo pedido mensual', Valor: forecastData.cobertura?.fechaSiguientePedido },
-      { Parámetro: 'Llegada próximo pedido', Valor: forecastData.cobertura?.fechaLlegadaSiguientePedido },
-      { Parámetro: 'Lead time producción (días hábiles)', Valor: leadTime },
-      { Parámetro: 'Límite de reserva (días de ventas reales)', Valor: forecastData.parametros.stockSeguridad },
-      { Parámetro: 'Método reserva', Valor: 'Por talla y canal/tienda: variación mensual de hasta 6 meses, mínimo por variación de conteos; límite según ventas reales de 90 días, redondeado hacia abajo. Sin ventas recientes: sin reserva. No garantiza nivel de servicio.' },
-      { Parámetro: 'Stock a descontar', Valor: incluirConsignado ? 'Bodega + Consignado' : 'Solo bodega' },
-      { Parámetro: 'Total a pedir (solo llegada normal)', Valor: detalle.reduce((s, d) => s + (d['Total a pedir'] || 0), 0) },
-      { Parámetro: 'Faltantes antes de llegada (excluidos del pedido)', Valor: forecastData.resumen.totalFaltanteAntesLlegada },
-      { Parámetro: 'Estado de la estimación', Valor: 'Revisar ventas por referencia y talla antes de comprar; no incluye ventas perdidas antes de llegada' },
-      { Parámetro: 'Ventas en el período', Valor: forecastData.resumen.totalVentasPeriodo },
-      { Parámetro: 'Período estacional comparado', Valor: `${forecastData.parametros.fechaInicioEstacional} a ${forecastData.parametros.fechaFinEstacional}` },
-      { Parámetro: 'Productos/tallas ajustados por estacionalidad', Valor: forecastData.resumen.skusConAjusteEstacional },
-      { Parámetro: 'Urgentes (≤7 días)', Valor: forecastKpis.criticos },
-      { Parámetro: 'Alta prioridad (≤14 días)', Valor: forecastKpis.altos },
-      { Parámetro: 'Media prioridad (≤30 días)', Valor: forecastKpis.medios },
-      { Parámetro: 'Tiendas incluidas', Valor: forecastData.tiendasForecast?.filter(store => store.incluida).map(store => store.nombre).join(', ') || 'Ninguna' },
-      { Parámetro: 'Generado', Valor: new Date().toLocaleString('es-CO') },
-    ]
-
-    // Includes store replenishment even when no new production is required.
-    const envios = forecastData.forecast.flatMap(v => (v.enviosTiendas || []).map(store => ({
-      'Tienda': store.nombre,
-      'Referencia': v.producto,
-      'Talla': v.size || '',
-      'SKU': v.sku,
-      'Mes de cobertura': forecastData.reposicionTiendas?.mes || '',
-      'Stock en tienda': store.stockTienda,
-      'Demanda mensual prevista': store.demandaMes,
-      'Stock de seguridad': store.seguridad,
-      'Enviar a tienda': store.cantidad,
-    }))).sort((a, b) => a.Tienda.localeCompare(b.Tienda, 'es')
-      || a.Referencia.localeCompare(b.Referencia, 'es') || a.Talla.localeCompare(b.Talla, 'es', { numeric: true }))
 
     const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(resumen), 'Por referencia')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detalle), 'Detalle por SKU')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(forecastData.forecast.map(row => ({
-      SKU: row.sku, Referencia: row.producto, Talla: row.size,
-      'Stock inicial propio': row.conciliacion?.stockInicial ?? row.stockBodega,
-      'Llegada producción': row.conciliacion?.llegadaProduccion || forecastData.cobertura?.fechaLlegadaProduccion,
-      'Pedido mensual': row.sugerenciaProduccion, 'Riesgo antes de llegada (no pedir)': row.faltanteAntesLlegada || 0, 'Total a pedir': row.totalPedido,
-    }))), 'Conciliación stock')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(forecastData.forecast.flatMap(row => [
-      ...(row.conciliacion?.entradas || []).map(item => ({ SKU: row.sku, Fecha: item.fecha, Tipo: 'Entrada confirmada', Pares: item.pares, 'Reserva recuperable': 0 })),
-      ...(row.conciliacion?.necesidades || []).map(item => ({ SKU: row.sku, Fecha: item.fecha, Tipo: 'Necesidad prevista', Pares: item.pares, 'Reserva recuperable': item.reservaRecuperable })),
-    ])), 'Movimientos previstos')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet((forecastData.auditoria || []).flatMap(row => row.meses.map((mes, i) => ({
-      Referencia: row.referencia, Canal: row.canal, Mes: mes, Fuente: row.fuentes[i],
-      'Mes completo previsto': row.proyeccionCompleta?.[i] ?? row.demanda[i],
-      'Ventas ya realizadas': i === 0 ? row.vendidoMes || 0 : 0, 'Demanda pendiente': row.demanda[i], 'Demanda estimada con ventas recientes': row.demandaSinComparable?.[i] || 0,
-    })))), 'Cálculo de demanda')
-    if (forecastData.crecimientoObservado) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(forecastData.crecimientoObservado.map(row => ({
-      'Canal / tienda': row.canal, 'Meses actuales': row.mesesActuales.join(', '), 'Meses comparables': row.mesesComparables.join(', '),
-      'Pares actuales': row.recent, 'Pares comparables': row.previous, 'Factor aplicado': row.factor,
-      'Variación (%)': row.observed ? Number(((row.factor - 1) * 100).toFixed(2)) : 'No calculable: sin ajuste',
-    }))), 'Crecimiento observado')
-    if (forecastData.validacion?.revisionReferencias) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(
-      forecastData.validacion.revisionReferencias.map(row => ({
-        'Referencia': row.referencia, 'Producción estimada': row.produccion,
-        'Error regla anterior (%)': row.errorAnterior == null ? 'Sin evidencia' : Number((row.errorAnterior * 100).toFixed(1)),
-        'Error modelo (%)': row.error == null ? 'Sin evidencia' : Number((row.error * 100).toFixed(1)),
-        'Error promedio 3 meses (%)': row.errorBase == null ? 'Sin evidencia' : Number((row.errorBase * 100).toFixed(1)),
-        'Canales evaluados': row.canalesEvaluados, 'Canales sin evaluar': row.canalesSinEvaluar,
-        'Alcance': 'Demanda mensual; no certifica producción ni ventas futuras',
-      }))), 'Validación por referencia')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(forecastData.forecast.map(v => ({
-      Referencia: v.producto, Talla: v.size, SKU: v.sku,
-      'Ventas 30 días': v.rotacion?.ventas30 ?? 0, 'Ventas 90 días': v.rotacion?.ventas90 ?? 0,
-      'Pares por semana observados': v.rotacion ? Number(v.rotacion.paresSemana.toFixed(2)) : 0,
-      'Días por par observado': v.rotacion?.diasPorPar == null ? 'Sin ventas' : Number(v.rotacion.diasPorPar.toFixed(1)),
-      'Stock bodega': v.stockBodega, 'Stock tiendas incluidas': v.rotacion?.stockTiendasIncluidas || 0, 'En camino': v.enCamino,
-      'Cobertura global días (sin traslados)': v.rotacion?.coberturaGlobalDias == null ? 'Sin ventas' : Number(v.rotacion.coberturaGlobalDias.toFixed(1)),
-      'Ritmo observado': v.rotacion?.ritmo, 'Reserva objetivo (no sumar)': v.reservaObjetivo || 0,
-      'Pedido sin reserva': v.produccionSinReserva || 0, 'Adicional para reserva': v.produccionPorReserva || 0, 'Total a pedir': v.totalPedido,
-      Alcance: 'Ventas registradas sin ferias de canales/tiendas seleccionados. Sin inventario histórico: no corrige días agotados ni mide rotación contable. La cobertura global no implica disponibilidad entre ubicaciones.',
-    }))), 'Rotación por talla')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet((forecastData.auditoria || []).flatMap(row => (row.seleccion?.candidates || []).map(candidate => ({
-      Referencia: row.referencia, Canal: row.canal, 'Método elegido': row.modelo,
-      Evidencia: row.seleccion?.evidence ? 'Comparación histórica disponible' : 'Provisional: evidencia insuficiente',
-      Decisión: row.seleccion?.confirmation,
-      Candidato: candidate.method, 'Error mensual selección (%)': candidate.origins < 3 || candidate.wape == null ? 'Sin evidencia' : Number((candidate.wape * 100).toFixed(1)),
-      'Error acumulado cuatro meses (%)': candidate.origins < 3 || candidate.protection?.wape == null ? 'Sin evidencia' : Number((candidate.protection.wape * 100).toFixed(1)),
-      'Sesgo selección (%)': Number((candidate.bias * 100).toFixed(1)), Cortes: candidate.origins,
-      Alcance: 'Errores internos de selección; la mejora se verifica aparte en Validación por referencia usando cortes externos sin datos futuros',
-    })))), 'Métodos comparados')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet((forecastData.detalleUbicaciones || []).map(row => ({
-      SKU: row.sku, Referencia: row.referencia, Talla: row.talla, Canal: row.canal, Mes: row.mes,
-      'Demanda período': row.demanda, 'Necesidad desde bodega': row.reposicion,
-      'Stock tienda al inicio (supone reposiciones previas cumplidas)': row.stockInicial ?? 'Bodega compartida con ventas directas',
-      'Mismo mes año anterior (mes completo)': row.haceUnAno ?? 'Sin comparable',
-      'Mismo mes hace 2 años (mes completo)': row.haceDosAnos ?? 'Sin comparable',
-    }))), 'Plan por talla y tienda')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(parametros), 'Parámetros')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(forecastData.forecast.filter(v => (v.faltanteAntesLlegada || 0) > 0).map(v => ({ Referencia: v.producto, Talla: v.size, SKU: v.sku, Faltante: v.faltanteAntesLlegada, Desde: v.primeraFechaFaltante, 'Llegada producción nueva': forecastData.cobertura?.fechaLlegadaProduccion }))), 'Faltantes antes de llegada')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(envios), 'Enviar a tiendas')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet((forecastData.auditoria || []).map(row => ({ Referencia: row.referencia, Canal: row.canal, Método: row.modelo, 'Meses de historial': row.mesesHistoria, Evidencia: row.evidencia, Reserva: row.reserva, ...Object.fromEntries(row.meses.map((month, i) => [month, row.demanda[i]])) }))), 'Demanda mensual')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet((forecastData.auditoria || []).flatMap(row => row.historial.map(month => ({ Referencia: row.referencia, Canal: row.canal, Mes: month.mes, Pares: month.pares })))), 'Historial mensual')
+    const sheet = XLSX.utils.json_to_sheet(rows, {
+      header: ["Modelo", "Talla", "Cantidad a producir"],
+    })
+    sheet["!cols"] = [{ wch: 42 }, { wch: 10 }, { wch: 22 }]
+    sheet["!autofilter"] = { ref: `A1:C${rows.length + 1}` }
+    XLSX.utils.book_append_sheet(wb, sheet, "Producción")
 
     const today = new Date()
     const stamp = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`
@@ -1296,7 +1126,7 @@ export default function InventarioPage() {
                       <p className="mb-2">Estas referencias tuvieron ventas directas mayores el mismo mes del año pasado. La proyección actual usa el método seleccionado por referencia y canal. Son ventas mensuales, antes de descontar inventario.</p>
                       <table className="w-full text-left text-xs"><thead><tr><th className="p-1">Referencia</th><th className="p-1">Mes</th><th className="p-1">Año pasado</th><th className="p-1">Proyección actual</th></tr></thead>
                       <tbody>{seasonalReview.slice(0, 8).map(row => <tr key={`${row.referencia}-${row.canal}-${row.mes}`}><td className="p-1">{row.referencia} · {row.canal}</td><td className="p-1">{row.mes}</td><td className="p-1">{row.anterior}</td><td className="p-1">{row.proyeccion}</td></tr>)}</tbody></table>
-                      <p className="mt-2 text-xs">La descarga incluye el historial completo y la demanda mensual de todas las referencias.</p>
+                      <p className="mt-2 text-xs">El Excel incluye solo modelo, talla y cantidad a producir, ordenado por referencia.</p>
                     </div>}
                     <details>
                       <summary className="cursor-pointer font-medium">Método elegido por referencia y canal</summary>
