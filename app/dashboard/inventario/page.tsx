@@ -441,14 +441,15 @@ export default function InventarioPage() {
         Modelo: item.producto,
         Talla: item.size || "",
         "Cantidad a producir": item.totalPedido,
+        "Inventario actual (bodegas y tiendas)": item.stockTotal,
       }))
 
     const wb = XLSX.utils.book_new()
     const sheet = XLSX.utils.json_to_sheet(rows, {
-      header: ["Modelo", "Talla", "Cantidad a producir"],
+      header: ["Modelo", "Talla", "Cantidad a producir", "Inventario actual (bodegas y tiendas)"],
     })
-    sheet["!cols"] = [{ wch: 42 }, { wch: 10 }, { wch: 22 }]
-    sheet["!autofilter"] = { ref: `A1:C${rows.length + 1}` }
+    sheet["!cols"] = [{ wch: 42 }, { wch: 10 }, { wch: 22 }, { wch: 38 }]
+    sheet["!autofilter"] = { ref: `A1:D${rows.length + 1}` }
     XLSX.utils.book_append_sheet(wb, sheet, "Producción")
 
     const today = new Date()
@@ -1126,7 +1127,7 @@ export default function InventarioPage() {
                       <p className="mb-2">Estas referencias tuvieron ventas directas mayores el mismo mes del año pasado. La proyección actual usa el método seleccionado por referencia y canal. Son ventas mensuales, antes de descontar inventario.</p>
                       <table className="w-full text-left text-xs"><thead><tr><th className="p-1">Referencia</th><th className="p-1">Mes</th><th className="p-1">Año pasado</th><th className="p-1">Proyección actual</th></tr></thead>
                       <tbody>{seasonalReview.slice(0, 8).map(row => <tr key={`${row.referencia}-${row.canal}-${row.mes}`}><td className="p-1">{row.referencia} · {row.canal}</td><td className="p-1">{row.mes}</td><td className="p-1">{row.anterior}</td><td className="p-1">{row.proyeccion}</td></tr>)}</tbody></table>
-                      <p className="mt-2 text-xs">El Excel incluye solo modelo, talla y cantidad a producir, ordenado por referencia.</p>
+                      <p className="mt-2 text-xs">El Excel incluye modelo, talla, cantidad a producir e inventario actual en bodegas y tiendas, ordenado por referencia. El inventario no incluye órdenes en camino.</p>
                     </div>}
                     <details>
                       <summary className="cursor-pointer font-medium">Método elegido por referencia y canal</summary>
